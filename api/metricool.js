@@ -33,7 +33,7 @@ import { checkRateLimit } from './_rate-limit.js';
 import {
   TZ, NETMAP, TEAMS, BLW_BRAND, round, sum, sumVals, sumPairs, cap, lastVal, nonEmpty,
   windowRange, makeApi, dsum, diffs, mergeDicts, carrySum, slist, fmtPairs, loadProfiles,
-  pickMetric, SAVE_KEYS, SHARE_KEYS,
+  pickMetric, SAVE_KEYS, SHARE_KEYS, fixFollowerResets,
 } from './_cc-core.js';
 import { buildWiffle, buildBLWPage, redactAccounts } from './_cc-wiffle.js';
 import { buildAll, redactAll } from './_cc-all.js';
@@ -144,7 +144,7 @@ function behindOf(counts) {
 async function buildTeam(t, from, to, profiles, mc, pctx) {
   const b = t.blogId;
   const { api, timeline: tl, firstTimeline: ft } = mc;
-  const [ig_fR, ig_views, ig_eng, tt_f, tt_viewsR, tt_engR, fb_f, fb_engR, fb_mv,
+  const [ig_fR, ig_views, ig_eng, tt_f0, tt_viewsR, tt_engR, fb_f0, fb_engR, fb_mv,
     ig_saves_p, ig_saved_r, ig_shares_p, ig_shares_r, tt_sharesR, fb_shares_p,
     fb_vwatch, fb_vtime, resp] = await Promise.all([
     // Metricool's catalog spells this "followers"; the original "Followers"
@@ -179,7 +179,7 @@ async function buildTeam(t, from, to, profiles, mc, pctx) {
     ledgerPosts(pctx.ledger, b) ? { data: ledgerPosts(pctx.ledger, b) } : api("/v2/analytics/brand-summary/posts", b, { from, to, timezone: TZ }),
   ]);
   const ig_saves_p_d = ig_saves_p.data;
-  const ig_f = ig_fR.data, tt_views = tt_viewsR.data, tt_eng = tt_engR.data, fb_eng = fb_engR.data, tt_shares = tt_sharesR.data;
+  const ig_f0 = ig_fR.data, tt_views = tt_viewsR.data, tt_eng = tt_engR.data, fb_eng = fb_engR.data, tt_shares = tt_sharesR.data;
   let fb_views = fb_mv, fbViewsSource = "page_media_view";
   if (!nonEmpty(fb_mv)) {
     const [reels, imps] = await Promise.all([
@@ -190,6 +190,10 @@ async function buildTeam(t, from, to, profiles, mc, pctx) {
     fbViewsSource = nonEmpty(fb_views) ? "reels plays + post impressions (fallback)" : "none";
   }
   const posts = (resp && Array.isArray(resp.data)) ? resp.data : [];
+  // Metricool reconnects show up as one-day follower jumps; take them out.
+  const followerResets = [];
+  const fixF = (net, f, v) => { const r = fixFollowerResets(f, v); r.resets.forEach(x => followerResets.push({ network: net, ...x })); return r.series; };
+  const ig_f = fixF("instagram", ig_f0, ig_views), tt_f = fixF("tiktok", tt_f0, tt_views), fb_f = fixF("facebook", fb_f0, fb_views);
 
   const fol = { ig: lastVal(ig_f), tt: lastVal(tt_f), fb: lastVal(fb_f) };
   const followers_series = carrySum([ig_f, tt_f, fb_f]);
@@ -311,6 +315,7 @@ async function buildTeam(t, from, to, profiles, mc, pctx) {
     savesByPlatform, sharesByPlatform,
     seriesSavesShares: slist(dsum(...dailyParts)),
     formats: fmt,
+    followerResets,
     players,
     watch,
     postsList: posts_list,
@@ -477,6 +482,7 @@ export async function compute(days, rng, token, userId, custom, ledger) {
   // Posts that appear under more than one BLW account, and who counts them.
   dataAudit.shared = ledger ? { checked: ledger.posts, accounts: ledger.accounts, list: ledger.shared } : null;
   dataAudit.collab = collab;
+  dataAudit.followerResets = teams.flatMap(t => (t.followerResets || []).map(r => ({ name: t.name, ...r })));
   teams.forEach(t => { delete t._audit; });
 
   return {

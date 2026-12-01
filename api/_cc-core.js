@@ -155,6 +155,29 @@ export function makeApi(token, userId) {
 }
 
 export function dsum(...dicts) { const o = {}; for (const d of dicts) for (const k in d) o[k] = (o[k] || 0) + d[k]; return o; }
+// A follower count that jumps by half or more in one day, by more than the
+// account's views that day, is not real growth: it is Metricool reconnecting
+// or re-reading an account (BLW TikTok went 5,704 -> 119,024 on Nov 11 on a
+// day with 5,992 views). Earlier days are rebased by the jump so the history
+// is on the right scale and net new ignores it; a day that drops to 0 and
+// comes back is a gap and carries the day before. Same answer in every window.
+export function fixFollowerResets(fol, views) {
+  const out = { ...(fol || {}) }; const resets = [];
+  // Zeros before the first real count mean the account wasn't connected yet.
+  for (const k of Object.keys(out).sort()) { if (out[k] > 0) break; delete out[k]; }
+  const ks = Object.keys(out).sort();
+  for (let i = 1; i < ks.length; i++) {
+    const a = out[ks[i - 1]], b = out[ks[i]];
+    if (!(a > 0)) continue;
+    if (!b) { out[ks[i]] = a; resets.push({ day: ks[i], from: a, to: 0, kind: "gap" }); continue; }
+    const d = b - a, v = Number((views || {})[ks[i]]) || 0;
+    if (Math.abs(d) >= Math.max(1000, a * 0.5) && Math.abs(d) > v) {
+      for (let k = 0; k < i; k++) out[ks[k]] += d;
+      resets.push({ day: ks[i], from: a, to: b, views: v, kind: "reset" });
+    }
+  }
+  return { series: out, resets };
+}
 export function diffs(cum) { const ks = Object.keys(cum).sort(); const o = {}; for (let i = 1; i < ks.length; i++) o[ks[i]] = cum[ks[i]] - cum[ks[i - 1]]; return o; }
 export function mergeDicts(dicts, how) {
   const keys = new Set(); dicts.forEach(d => Object.keys(d).forEach(k => keys.add(k)));

@@ -18,6 +18,17 @@
 
 export const RELEASES = [
   {
+    version: '5.17.1',
+    date: '2026-12-01',
+    kind: 'patch',
+    summary: 'v5.17.1 — Fix fake follower jumps from Metricool reconnects',
+    items: [
+      'BLW TikTok showed 113,320 new followers in November. Metricool reported 5,704 followers on Nov 10 and 119,024 on Nov 11 (the real count) on a day with 5,992 views: a reconnect, not growth. Any one-day follower move of half the count or more that is bigger than that day\'s views is now left out of net new, and earlier days are put on the corrected scale.',
+      'A day where Metricool returns 0 followers is treated as missing (the day before is used), and zeros before an account was connected are dropped, so neither can show up as new followers.',
+      'Applies to every team, the BLW League Page and WIFFLE®, and flows into All BLW, growth % and EMV follower gains. Each correction is listed in Data check under Follower jumps taken out.',
+    ],
+  },
+  {
     version: '5.17.0',
     date: '2026-11-11',
     kind: 'minor',

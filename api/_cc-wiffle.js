@@ -15,7 +15,7 @@ import { detectCollabViews, igPostsFromLedger, adjustDaily, appliedOverlap } fro
 import {
   TZ, TEAMS, BLW_BRAND, round, sum, sumVals, sumPairs, lastVal, nonEmpty,
   makeApi, dsum, diffs, mergeDicts, carrySum, slist, fmtPairs, loadProfiles,
-  pickMetric, SAVE_KEYS, SHARE_KEYS,
+  pickMetric, SAVE_KEYS, SHARE_KEYS, fixFollowerResets,
 } from './_cc-core.js';
 
 export const WIFFLE_NETS = ["instagram", "tiktok", "facebook", "twitter", "linkedin", "youtube", "threads"];
@@ -121,6 +121,7 @@ async function buildBrandAccounts(win, token, userId, pickBrands, opts = {}) {
   }
 
   const accounts = [];
+  const followerResets = [];
   // Posts first, for every brand, so a post shared by two of these brands
   // (a collab) is counted once. The BLW page uses the shared BLW ledger, which
   // also settles collabs with the team accounts.
@@ -145,6 +146,10 @@ async function buildBrandAccounts(win, token, userId, pickBrands, opts = {}) {
       const s = series[i];
       const list = byNet[net] || [];
       if (br.guessNetworks && !nonEmpty(s.followers) && !list.length) return;
+      // Metricool reconnects show up as one-day follower jumps; take them out.
+      const fr = fixFollowerResets(s.followers, s.views);
+      fr.resets.forEach(x => followerResets.push({ name: `${br.label || "WIFFLE®"} ${NET_LABEL[net] || net}`, network: net, ...x }));
+      s.followers = fr.series;
       let inter = 0, imp = 0, engSum = 0, saves = 0, shares = 0;
       const interDaily = {}; const ranked = []; const fmt = {};
       for (const p of list) {
@@ -234,7 +239,7 @@ async function buildBrandAccounts(win, token, userId, pickBrands, opts = {}) {
       views: fmtPairs(mergeDicts(accounts.map(a => dict(a, "views")), "sum")),
     },
     leaderboard, formatBreakdown,
-    dataAudit: { metrics: Object.entries(mc.audit).map(([key, a]) => ({ key, calls: a.calls, withData: a.withData })).sort((a, b) => a.key.localeCompare(b.key)), collab },
+    dataAudit: { metrics: Object.entries(mc.audit).map(([key, a]) => ({ key, calls: a.calls, withData: a.withData })).sort((a, b) => a.key.localeCompare(b.key)), collab, followerResets },
   };
 }
 
