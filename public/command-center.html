@@ -2870,7 +2870,20 @@ function overlapPanel(a){
       <tr><td>Account views</td><td>Each account's own total from the platform</td><td class="bad">Possibly. Instagram may count a collab's views on both accounts and doesn't split them by post. Not used for EMV.</td></tr>
       <tr><td>Followers</td><td>Each account's follower count</td><td>A fan who follows two accounts is in both counts. That's audience overlap, not double-counted activity.</td></tr></table>
     <div class="fc-note" style="margin:10px 0 6px"><b>Posts on more than one account this window:</b> ${list.length?list.length:"none. Every post was found under exactly one account."}</div>${rows}
-    ${collabViewsSection()}</div>`;
+    ${collabViewsSection()}${followerResetsSection()}</div>`;
+}
+// One-day follower jumps that aren't real growth (Metricool reconnecting an
+// account). Taken out of net new; earlier days are put on the right scale.
+function followerResetsSection(){
+  const NL={instagram:"Instagram",tiktok:"TikTok",facebook:"Facebook"};
+  const team=((STATE.data&&STATE.data.dataAudit&&STATE.data.dataAudit.followerResets)||[]).map(r=>({...r,name:r.name+" "+(NL[r.network]||r.network)}));
+  const blwD=STATE.auditBlw&&STATE.auditBlw.q===STATE.q?STATE.auditBlw.data:null;
+  const page=((blwD&&blwD.dataAudit&&blwD.dataAudit.followerResets)||[]);
+  const all=[...team,...page];
+  const row=r=>r.kind==="gap"
+    ? `<div>${esc(r.name)} · ${esc(r.day)}: Metricool returned 0 followers for a day. The day before (${fmtFull(r.from)}) is used instead.</div>`
+    : `<div>${esc(r.name)} · ${esc(r.day)}: ${fmtFull(r.from)} to ${fmtFull(r.to)} followers in one day, on ${fmtFull(r.views||0)} views. Not counted as new followers; earlier days are shifted to the new count.</div>`;
+  return `<div class="fc-note" style="margin:16px 0 6px"><b>Follower jumps taken out:</b> ${all.length?"":"none this window."} A follower count that moves by half or more in a day, by more than that day's views, is Metricool reconnecting or re-reading the account, not real growth.</div>${all.map(row).join("")}`;
 }
 // Instagram account views that came from another BLW account's collab post,
 // taken off the collaborator. Teams come with the league data; the BLW page's
