@@ -95,3 +95,64 @@ export async function playerLifetime(name, lib, dir, tags) {
     career: await career(p.name),
   };
 }
+
+// Every rostered player at once, for the Players page: the same posts and
+// the same rules as playerLifetime (manual tag first, caption match
+// otherwise), rolled up per player. Views are post views; a post is counted
+// once because the library already dedupes shared and collab posts.
+export function playersLifetime(lib, dir, tags) {
+  const tp = tags.players || {};
+  const bById = Object.fromEntries((lib.brands || []).map(b => [String(b.blogId), b]));
+  const acc = new Map(dir.map(p => [p.name, {
+    name: p.name, team: p.team, teamName: TEAM_NAME[p.team] || p.team, accent: TEAM_ACCENT[p.team] || '#C4C9D2',
+    num: p.num || '', nickname: p.nickname || '', handle: p.handle || '',
+    posts: 0, views: 0, interactions: 0, savesShares: 0, engSum: 0, engN: 0,
+    groups: new Map(), byPlatform: {}, accounts: new Set(), monthly: {}, first: null, last: null,
+  }]));
+  // Totals count each post once, even when it features several players.
+  const tot = { posts: 0, views: 0, interactions: 0 };
+  for (const post of lib.posts || []) {
+    const names = tp[post.key] || matchPlayers(post.text, dir, post.teamId);
+    if (!names || !names.length) continue;
+    if (names.some(n => acc.has(n))) { tot.posts++; tot.views += post.impressions || 0; tot.interactions += post.interactions || 0; }
+    const br = bById[String(post.blogId)] || {};
+    for (const n of new Set(names)) {
+      const a = acc.get(n); if (!a) continue;
+      a.posts++; a.views += post.impressions || 0; a.interactions += post.interactions || 0;
+      a.savesShares += (post.saves || 0) + (post.shares || 0);
+      if (post.engagement != null) { a.engSum += post.engagement; a.engN++; }
+      const net = post.network || 'other';
+      const pn = a.byPlatform[net] || (a.byPlatform[net] = { views: 0, interactions: 0 });
+      pn.views += post.impressions || 0; pn.interactions += post.interactions || 0;
+      if (br.name) a.accounts.add(br.name);
+      const d = (post.date || '').slice(0, 10);
+      if (d) { if (!a.first || d < a.first) a.first = d; if (!a.last || d > a.last) a.last = d; a.monthly[d.slice(0, 7)] = (a.monthly[d.slice(0, 7)] || 0) + (post.impressions || 0); }
+      const g = post.autoGroup || post.key;
+      const cur = a.groups.get(g);
+      if (!cur || (post.impressions || 0) > (cur.impressions || 0)) a.groups.set(g, { post, br });
+    }
+  }
+  const start = lifetimeStart();
+  const months = [];
+  { const s = new Date(start + 'T12:00:00Z'), e = new Date(String(lib.to || new Date().toISOString()).slice(0, 10) + 'T12:00:00Z');
+    for (let d = new Date(Date.UTC(s.getUTCFullYear(), s.getUTCMonth(), 1)); d <= e; d.setUTCMonth(d.getUTCMonth() + 1)) months.push(d.toISOString().slice(0, 7)); }
+  const players = [...acc.values()].map(a => {
+    let best = null;
+    for (const { post, br } of a.groups.values()) if (!best || (post.impressions || 0) > (best.post.impressions || 0)) best = { post, br };
+    return {
+      name: a.name, team: a.team, teamName: a.teamName, accent: a.accent, num: a.num, nickname: a.nickname, handle: a.handle,
+      posts: a.posts, creatives: a.groups.size, views: a.views, interactions: a.interactions, savesShares: a.savesShares,
+      engagement: a.engN ? round(a.engSum / a.engN, 2) : 0,
+      byPlatform: a.byPlatform, accounts: [...a.accounts], first: a.first, last: a.last,
+      monthly: months.map(m => a.monthly[m] || 0),
+      top: best ? { network: best.post.network, type: best.post.type, text: String(best.post.text || '').slice(0, 120), link: best.post.link, picture: best.post.picture, date: best.post.date, views: best.post.impressions || 0, interactions: best.post.interactions || 0, brand: best.br.name || '' } : null,
+    };
+  }).sort((x, y) => (y.views - x.views) || (y.interactions - x.interactions) || x.name.localeCompare(y.name));
+  const featured = players.filter(p => p.posts > 0);
+  return {
+    window: { from: lib.from, to: lib.to, start },
+    months,
+    totals: { players: players.length, featured: featured.length, posts: tot.posts, views: tot.views, interactions: tot.interactions },
+    players,
+  };
+}
