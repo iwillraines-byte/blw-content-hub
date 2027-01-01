@@ -17,6 +17,7 @@
 //   posts      every post in the window, all brands, auto-grouped by creative (master admin only)
 //   posttags   GET / POST — contractors, who made which post, grouping fixes, player tags (master admin only)
 //   player     lifetime content stats + career stats for one player (?name=)
+//   players    lifetime content stats for every rostered player (Players page)
 //   config     PUBLIC — Supabase URL + anon key so the static page can run
 //              the official auth client and refresh its own session
 //
@@ -44,7 +45,8 @@ import { generateIdeas } from './_cc-ideas.js';
 import { plannedHandler } from './_cc-planned.js';
 import { buildPostLibrary, postTagsHandler, readTagsSafe, postKeyOf, normNet } from './_cc-posts.js';
 import { playerDirectory, publicDirectory, matchPlayers as matchDir, TEAM_NAME, TEAM_ACCENT } from './_cc-players.js';
-import { playerLifetime, lifetimeStart } from './_cc-player-page.js';
+import { playerLifetime, playersLifetime, lifetimeStart } from './_cc-player-page.js';
+import { playerHeadshots } from './_cc-headshots.js';
 import { getServiceClient } from './_supabase.js';
 import { CANONICAL_ROSTER_2026 } from '../src/roster-2026.js';
 
@@ -602,7 +604,7 @@ export default async function handler(req, res) {
     await postTagsHandler(req, res, ctx);
     // Player tags feed the heat index: drop cached league results so the
     // next load reflects them.
-    if (req.method === "POST") { for (const k of [...CACHE.keys()]) if (/^(league|blw|posts)\|/.test(k)) CACHE.delete(k); clearLedgerCache(); }
+    if (req.method === "POST") { for (const k of [...CACHE.keys()]) if (/^(league|blw|posts|players)\|/.test(k)) CACHE.delete(k); clearLedgerCache(); }
     return;
   }
 
@@ -671,6 +673,20 @@ export default async function handler(req, res) {
       const tags = await readTagsSafe(ctx.sb);
       const dir = await playerDirectory(ctx.sb, tags.playerAliases);
       const out = { ...data, players: publicDirectory(dir), posts: data.posts.map(p => ({ ...p, autoPlayers: matchDir(p.text, dir, p.teamId) })) };
+      res.status(200).send(JSON.stringify(out));
+      return;
+    }
+    if (view === "players") {
+      const start = lifetimeStart();
+      const today = new Date().toISOString().slice(0, 10);
+      const lib = await cached(`posts|lifetime|${start}`, 30 * 60 * 1000, fresh, async () => buildPostLibrary(windowRange(null, "custom", { from: start, to: today }), token, userId, { manual: await ownersManual() }));
+      const out = await cached(`players|lifetime|${start}`, 30 * 60 * 1000, fresh, async () => {
+        const tags = await readTagsSafe(ctx.sb);
+        const dir = await playerDirectory(ctx.sb, tags.playerAliases);
+        const [roll, photos] = await Promise.all([Promise.resolve(playersLifetime(lib, dir, tags)), playerHeadshots(ctx.sb, dir, { fresh })]);
+        roll.players.forEach(p => { p.photo = photos[p.name] || null; });
+        return { generatedAt: new Date().toISOString(), ...roll };
+      });
       res.status(200).send(JSON.stringify(out));
       return;
     }

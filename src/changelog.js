@@ -18,6 +18,18 @@
 
 export const RELEASES = [
   {
+    version: '5.18.0',
+    date: '2027-01-01',
+    kind: 'minor',
+    summary: 'v5.18.0 — Players page: a card for every player with their lifetime content numbers',
+    items: [
+      'New Players tab in the Command Center. Every rostered player gets a card with lifetime views, interactions, creatives and average engagement across every post since Jan 1, 2026 that tags or mentions them, on any team account, the league page or WIFFLE®.',
+      'Each card shows the player\'s headshot (the same photo BLW Studio uses on their player page), team, number and handle, how their views split across Instagram, TikTok and Facebook, views by month, and their top post.',
+      'Search, sort by views, interactions, engagement or creatives, filter by team, and show players with no posts yet. Click a card for the full lifetime breakdown and career stats.',
+      'Totals at the top count each post once, even when it features several players.',
+    ],
+  },
+  {
     version: '5.17.1',
     date: '2026-12-01',
     kind: 'patch',
